@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Astra Store application metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "description", "architectures", "min_os_api", "license", "release"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 80},
+    "version": {"type": "string"},
+    "description": {"type": "string", "maxLength": 500},
+    "architectures": {
+      "type": "array",
+      "items": {"enum": ["x86_64", "aarch64", "riscv64"]},
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "min_os_api": {"type": "integer", "minimum": 1},
+    "license": {"type": "string"},
+    "permissions": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "sha256"],
+      "properties": {
+        "url": {"type": "string", "format": "uri"},
+        "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+        "signature_url": {"type": "string", "format": "uri"}
+      }
+    }
+  }
+}
