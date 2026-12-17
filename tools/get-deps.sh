@@ -13,8 +13,14 @@ if [[ ! -d "$LIMINE_DIR/.git" ]]; then
         https://github.com/limine-bootloader/limine.git "$LIMINE_DIR"
 fi
 
-if [[ ! -f "$LIMINE_DIR/limine" ]]; then
-    echo "Limine host utility not found in binary release checkout." >&2
+# The binary branch contains the boot images and source for the host-side
+# 'limine' installer utility, but does not include that utility prebuilt.
+if [[ ! -x "$LIMINE_DIR/limine" ]]; then
+    make -C "$LIMINE_DIR" CC=clang
+fi
+
+if [[ ! -x "$LIMINE_DIR/limine" ]]; then
+    echo "Failed to build the Limine host utility." >&2
     exit 1
 fi
 
