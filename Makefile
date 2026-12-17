@@ -11,8 +11,14 @@ LD := ld.lld
 
 CFLAGS := --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra -Werror \
           -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
-          -m64 -mno-red-zone -mcmodel=kernel -I$(DEPS_DIR)
+          -m64 -mno-red-zone -mcmodel=kernel -Ikernel/include -I$(DEPS_DIR)
+ASFLAGS := --target=x86_64-unknown-none-elf -m64 -ffreestanding -fno-pic -fno-pie
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker.ld
+
+KERNEL_C_SOURCES := kernel/core/kernel.c kernel/arch/x86_64/gdt.c kernel/arch/x86_64/idt.c
+KERNEL_ASM_SOURCES := kernel/arch/x86_64/gdt.S kernel/arch/x86_64/interrupts.S
+KERNEL_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(KERNEL_C_SOURCES)) \
+                  $(patsubst %.S,$(BUILD_DIR)/%.o,$(KERNEL_ASM_SOURCES))
 
 .PHONY: all deps kernel iso run test clean
 all: iso
@@ -23,14 +29,20 @@ deps:
 $(LIMINE_HEADER):
 	$(MAKE) deps
 
-$(BUILD_DIR)/kernel.o: kernel/core/kernel.c $(LIMINE_HEADER)
-	mkdir -p $(BUILD_DIR)
+$(BUILD_DIR)/kernel/core/kernel.o: $(LIMINE_HEADER)
+
+$(BUILD_DIR)/%.o: %.c
+	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/%.o: %.S
+	mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -c $< -o $@
 
 kernel: $(BUILD_DIR)/kernel.elf
 
-$(BUILD_DIR)/kernel.elf: $(BUILD_DIR)/kernel.o linker.ld
-	$(LD) $(LDFLAGS) -o $@ $(BUILD_DIR)/kernel.o
+$(BUILD_DIR)/kernel.elf: $(KERNEL_OBJECTS) linker.ld
+	$(LD) $(LDFLAGS) -o $@ $(KERNEL_OBJECTS)
 
 iso: $(BUILD_DIR)/astraos.iso
 
