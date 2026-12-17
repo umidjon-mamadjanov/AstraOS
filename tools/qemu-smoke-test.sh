@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ISO_PATH="${1:-build/astraos.iso}"
+LOG_PATH="build/qemu-smoke-test.log"
+
+if ! command -v qemu-system-x86_64 >/dev/null 2>&1; then
+    echo "qemu-system-x86_64 is required." >&2
+    exit 2
+fi
+
+set +e
+timeout 15s qemu-system-x86_64 -M q35 -m 512M -cdrom "$ISO_PATH" \
+    -display none -serial stdio -monitor none -no-reboot -no-shutdown \
+    >"$LOG_PATH" 2>&1
+QEMU_STATUS=$?
+set -e
+
+cat "$LOG_PATH"
+
+# The prototype intentionally halts, so timeout is expected.
+if [[ "$QEMU_STATUS" -ne 124 && "$QEMU_STATUS" -ne 0 ]]; then
+    echo "QEMU exited unexpectedly: $QEMU_STATUS" >&2
+    exit "$QEMU_STATUS"
+fi
+
+if ! grep -q "\[OK\] AstraOS kernel reached main entry" "$LOG_PATH"; then
+    echo "Kernel boot marker was not found in the serial log." >&2
+    exit 1
+fi
+
+echo "AstraOS QEMU smoke test passed."
