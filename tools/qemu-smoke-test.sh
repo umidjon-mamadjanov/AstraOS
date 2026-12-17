@@ -29,4 +29,14 @@ if ! grep -q "\[OK\] AstraOS kernel reached main entry" "$LOG_PATH"; then
     exit 1
 fi
 
+if ! grep -q "\\[GDT\\] Kernel GDT loaded" "$LOG_PATH"; then
+    echo "GDT initialization marker was not found in the serial log." >&2
+    exit 1
+fi
+
+if ! grep -q "\\[IDT\\] 256 interrupt gates installed; legacy PIC masked" "$LOG_PATH"; then
+    echo "IDT initialization marker was not found in the serial log." >&2
+    exit 1
+fi
+
 echo "AstraOS QEMU smoke test passed."
