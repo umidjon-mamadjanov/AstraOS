@@ -2,6 +2,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <limine.h>
+#include "arch/x86_64/gdt.h"
+#include "arch/x86_64/interrupts.h"
 
 /* AstraOS Kernel 0.1.0-dev: initial x86_64 boot bring-up prototype. */
 
@@ -51,7 +53,7 @@ static void serial_putc(char c) {
     outb(COM1, (uint8_t)c);
 }
 
-static void serial_write(const char *text) {
+void serial_write(const char *text) {
     while (*text != '\0') {
         if (*text == '\n') serial_putc('\r');
         serial_putc(*text++);
