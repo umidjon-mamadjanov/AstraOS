@@ -105,6 +105,12 @@ void kmain(void) {
     serial_write("[BOOT] Limine protocol accepted\n");
     serial_write("[CPU] Target architecture: x86_64\n");
 
+    gdt_init();
+    serial_write("[GDT] Kernel GDT loaded\n");
+
+    idt_init();
+    serial_write("[IDT] 256 interrupt gates installed; legacy PIC masked\n");
+
     if (framebuffer_request.response == NULL ||
         framebuffer_request.response->framebuffer_count == 0) {
         serial_write("[WARN] No framebuffer response; serial mode only\n");
