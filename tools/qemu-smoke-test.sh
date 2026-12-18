@@ -49,18 +49,23 @@ if ! grep -q "\\[TEST\\] INT3 handler returned to kernel" "$LOG_PATH"; then
     exit 1
 fi
 
-if ! grep -Fq "[PAGE_FAULT] #PF received, vector 14" "$LOG_PATH"; then
-    echo "Page Fault handler was not invoked." >&2
+if ! grep -Fq "[PMM] Bitmap allocator initialized (4 GiB address limit)" "$LOG_PATH"; then
+    echo "PMM initialization marker was not found." >&2
     exit 1
 fi
 
-if ! grep -Fq "[PAGE_FAULT] CR2 matches the deliberate test address" "$LOG_PATH"; then
-    echo "CR2 did not contain the expected fault address." >&2
+if ! grep -Fq "[PMM] Allocated 3 pages, reused 1, freed all 3" "$LOG_PATH"; then
+    echo "PMM allocation/reuse test failed." >&2
     exit 1
 fi
 
-if ! grep -Fq "[PAGE_FAULT] Cause: page not present" "$LOG_PATH"; then
-    echo "Page Fault error code was not decoded as not-present." >&2
+if ! grep -Fq "[PMM] Double-free protection passed" "$LOG_PATH"; then
+    echo "PMM double-free protection test failed." >&2
+    exit 1
+fi
+
+if ! grep -Fq "[PMM] Free-page accounting invariant passed" "$LOG_PATH"; then
+    echo "PMM free-page accounting test failed." >&2
     exit 1
 fi
 
