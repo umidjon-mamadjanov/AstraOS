@@ -13,3 +13,20 @@ A Virtual File System (VFS) will provide a common interface for files, directori
 
 ## GUI and CLI
 The graphical environment and command-line tools should use the same documented system APIs. Operations performed in the GUI must have the same effect as equivalent CLI operations. Basic local tasks must work without a network connection.
+
+## Memory management (current prototype)
+
+The x86_64 prototype includes a bitmap-based physical memory manager (PMM) for usable
+physical pages below 4 GiB and a four-level virtual memory manager (VMM) that attaches
+to the page tables supplied by Limine. The VMM currently maps and unmaps 4 KiB pages,
+uses the HHDM to access page-table frames, rejects unsupported large-page paths, and
+invalidates individual translations with `invlpg`.
+
+A separate 1 GiB virtual-region arena begins at `0x0000500000000000`. Its bitmap
+allocator reserves contiguous 4 KiB virtual-page ranges and supports release and
+first-fit reuse. Releasing a region only releases its virtual-address reservation;
+the caller must unmap its pages and release owned physical pages separately.
+
+These allocators are an early single-CPU prototype. They do not yet provide locking,
+SMP safety, demand paging, page-table reclamation, or allocation ownership tracking.
+The 4 GiB PMM limit and fixed virtual-region arena are temporary design constraints.
