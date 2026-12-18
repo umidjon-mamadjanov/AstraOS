@@ -49,4 +49,19 @@ if ! grep -q "\\[TEST\\] INT3 handler returned to kernel" "$LOG_PATH"; then
     exit 1
 fi
 
+if ! grep -Fq "[PAGE_FAULT] #PF received, vector 14" "$LOG_PATH"; then
+    echo "Page Fault handler was not invoked." >&2
+    exit 1
+fi
+
+if ! grep -Fq "[PAGE_FAULT] CR2 matches the deliberate test address" "$LOG_PATH"; then
+    echo "CR2 did not contain the expected fault address." >&2
+    exit 1
+fi
+
+if ! grep -Fq "[PAGE_FAULT] Cause: page not present" "$LOG_PATH"; then
+    echo "Page Fault error code was not decoded as not-present." >&2
+    exit 1
+fi
+
 echo "AstraOS QEMU smoke test passed."
