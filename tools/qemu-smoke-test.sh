@@ -74,6 +74,11 @@ if ! grep -Fq "[VMM] Existing Limine page tables attached via HHDM" "$LOG_PATH";
     exit 1
 fi
 
+if ! grep -Fq "[VMM] Virtual region allocation, reuse and bounds tests passed" "$LOG_PATH"; then
+    echo "VMM virtual region allocator tests failed." >&2
+    exit 1
+fi
+
 if ! grep -Fq "[VMM] Invalid address/flag validation passed" "$LOG_PATH"; then
     echo "VMM invalid-input validation failed." >&2
     exit 1
