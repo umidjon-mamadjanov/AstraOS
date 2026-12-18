@@ -111,6 +111,10 @@ void kmain(void) {
     idt_init();
     serial_write("[IDT] 256 interrupt gates installed; legacy PIC masked\n");
 
+    serial_write("[TEST] Triggering INT3 breakpoint exception\n");
+    __asm__ volatile ("int3");
+    serial_write("[TEST] INT3 handler returned to kernel\n");
+
     if (framebuffer_request.response == NULL ||
         framebuffer_request.response->framebuffer_count == 0) {
         serial_write("[WARN] No framebuffer response; serial mode only\n");
