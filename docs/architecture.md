@@ -34,3 +34,16 @@ These allocators are an early single-CPU prototype. They do not yet provide lock
 SMP safety, demand paging, page-table reclamation, or robust recovery from allocator
 metadata corruption. The 4 GiB PMM limit and fixed virtual-region arena are temporary
 design constraints.
+
+## Kernel heap (current prototype)
+
+The kernel heap is backed by the VMM's owned virtual allocations. It currently
+provides 16-byte-aligned `kmalloc()`, zero-initializing `kcalloc()`,
+data-preserving `krealloc()`, and checked `kfree()`. The allocator uses
+boundary metadata, a first-fit free list, block splitting, and adjacent-block
+coalescing. A fully free extent is returned to the VMM and PMM.
+
+The heap is a single-CPU prototype with no locking or SMP/interrupt-context
+safety. It does not yet provide aligned-allocation APIs, per-size caches, or
+guard pages. Invalid and repeated frees are rejected when the pointer can be
+validated against a known heap extent.
