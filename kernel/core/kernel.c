@@ -5,6 +5,7 @@
 #include "arch/x86_64/gdt.h"
 #include "arch/x86_64/interrupts.h"
 #include "mm/pmm.h"
+#include "mm/vmm.h"
 
 /* AstraOS Kernel 0.1.0-dev: initial x86_64 boot bring-up prototype. */
 
@@ -22,6 +23,12 @@ static volatile struct limine_memmap_request memmap_request = {
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_hhdm_request hhdm_request = {
+    .id = LIMINE_HHDM_REQUEST_ID,
     .revision = 0
 };
 
@@ -192,6 +199,49 @@ void kmain(void) {
     serial_write("[PMM] Allocated 3 pages, reused 1, freed all 3\n");
     serial_write("[PMM] Double-free protection passed\n");
     serial_write("[PMM] Free-page accounting invariant passed\n");
+
+    if (hhdm_request.response == NULL) {
+        serial_write("[ERROR] Limine HHDM response is missing\n");
+        halt_forever();
+    }
+
+    if (!vmm_init(hhdm_request.response->offset)) {
+        serial_write("[ERROR] Virtual memory manager initialization failed\n");
+        halt_forever();
+    }
+    serial_write("[VMM] Existing Limine page tables attached via HHDM\n");
+
+    const uint64_t test_page = pmm_alloc();
+    const uint64_t test_virtual_address = 0x0000400000000000ULL;
+    if (test_page == 0 ||
+        !vmm_map(test_virtual_address, test_page, VMM_PAGE_WRITABLE)) {
+        serial_write("[ERROR] VMM map test failed\n");
+        halt_forever();
+    }
+
+    volatile uint64_t *test_mapping =
+        (volatile uint64_t *)(uintptr_t)test_virtual_address;
+    *test_mapping = 0x41535452414F534FULL;
+    if (*test_mapping != 0x41535452414F534FULL) {
+        serial_write("[ERROR] VMM mapped-page read/write test failed\n");
+        halt_forever();
+    }
+
+    if (vmm_map(test_virtual_address, test_page, VMM_PAGE_WRITABLE)) {
+        serial_write("[ERROR] VMM duplicate mapping was not rejected\n");
+        halt_forever();
+    }
+
+    uint64_t unmapped_page = 0;
+    if (!vmm_unmap(test_virtual_address, &unmapped_page) ||
+        unmapped_page != test_page ||
+        !pmm_free(test_page)) {
+        serial_write("[ERROR] VMM unmap/release test failed\n");
+        halt_forever();
+    }
+
+    serial_write("[VMM] 4-level page mapping and unmapping passed\n");
+    serial_write("[VMM] Duplicate mapping protection passed\n");
     serial_write("[OK] AstraOS kernel reached main entry\n");
     halt_forever();
 }
