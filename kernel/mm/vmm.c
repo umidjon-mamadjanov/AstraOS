@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "mm/pmm.h"
 #include "mm/vmm.h"
