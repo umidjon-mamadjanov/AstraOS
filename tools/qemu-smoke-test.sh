@@ -79,6 +79,16 @@ if ! grep -Fq "[VMM] Virtual region allocation, reuse and bounds tests passed" "
     exit 1
 fi
 
+if ! grep -Fq "[VMM] Integrated physical/virtual allocation and free passed" "$LOG_PATH"; then
+    echo "Integrated VMM allocation/free test failed." >&2
+    exit 1
+fi
+
+if ! grep -Fq "[VMM] Owned-region protection and reuse passed" "$LOG_PATH"; then
+    echo "VMM ownership protection/reuse test failed." >&2
+    exit 1
+fi
+
 if ! grep -Fq "[VMM] Invalid address/flag validation passed" "$LOG_PATH"; then
     echo "VMM invalid-input validation failed." >&2
     exit 1
