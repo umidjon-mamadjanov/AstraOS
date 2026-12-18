@@ -250,7 +250,7 @@ void kmain(void) {
     if (owned_memory[0] != 0 ||
         owned_memory[PMM_PAGE_SIZE / sizeof(uint64_t)] != 0 ||
         owned_memory[2ULL * PMM_PAGE_SIZE / sizeof(uint64_t)] != 0) {
-        serial_write("[ERROR] VMM allocated pages were not zeroed\\n");
+        serial_write("[ERROR] VMM allocated pages were not zeroed\n");
         halt_forever();
     }
     owned_memory[0] = 0x41535452414F534FULL;
