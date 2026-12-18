@@ -402,7 +402,8 @@ bool vmm_region_free(uint64_t virtual_address, uint64_t page_count) {
 
     for (uint64_t i = 0; i < page_count; ++i) {
         if (!region_page_is_used(first_page + i) ||
-            owned_page_is_set(first_page + i)) {
+            owned_page_is_set(first_page + i) ||
+            lookup_mapping(virtual_address + i * VMM_PAGE_SIZE, NULL)) {
             return false;
         }
     }
@@ -435,6 +436,15 @@ bool vmm_alloc(uint64_t page_count, uint64_t flags,
         const uint64_t physical = pmm_alloc();
         if (physical == 0) {
             goto rollback;
+        }
+
+        uint64_t *physical_memory = NULL;
+        if (!physical_to_virtual(physical, &physical_memory)) {
+            (void)pmm_free(physical);
+            goto rollback;
+        }
+        for (uint64_t word = 0; word < VMM_PAGE_SIZE / sizeof(uint64_t); ++word) {
+            physical_memory[word] = 0;
         }
 
         const uint64_t virtual_page = base + i * VMM_PAGE_SIZE;
