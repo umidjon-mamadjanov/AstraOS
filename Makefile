@@ -11,7 +11,8 @@ LD := ld.lld
 
 CFLAGS := --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra -Werror \
           -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
-          -m64 -mno-red-zone -mcmodel=kernel -Ikernel/include -I$(DEPS_DIR)
+          -m64 -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-avx \
+          -mcmodel=kernel -Ikernel/include -I$(DEPS_DIR)
 ASFLAGS := --target=x86_64-unknown-none-elf -m64 -ffreestanding -fno-pic -fno-pie
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker.ld
 
