@@ -90,6 +90,10 @@ static bool heap_grow(size_t minimum_payload) {
     }
 
     size_t required = metadata_size + align_up_size(minimum_payload);
+    if (required > SIZE_MAX - (size_t)(VMM_PAGE_SIZE - 1ULL)) {
+        return false;
+    }
+
     uint64_t pages = (uint64_t)((required + VMM_PAGE_SIZE - 1ULL) /
                                 VMM_PAGE_SIZE);
 
@@ -271,7 +275,7 @@ static bool find_allocated_block(void *pointer,
         block->flags != HEAP_BLOCK_ALLOCATED ||
         block->size < sizeof(struct heap_block) ||
         (block->size & (HEAP_ALIGNMENT - 1ULL)) != 0 ||
-        (uintptr_t)block + block->size > (uintptr_t)sentinel ||
+        block->size > (uintptr_t)sentinel - (uintptr_t)block ||
         block->requested_size > block->size - sizeof(struct heap_block)) {
         return false;
     }
@@ -303,7 +307,9 @@ bool kfree(void *pointer) {
     block->next_free = NULL;
     block->previous_free = NULL;
 
-    if (block->previous_size != 0) {
+    if (block->previous_size != 0 &&
+        block->previous_size <= (uintptr_t)block - (uintptr_t)first &&
+        (block->previous_size & (HEAP_ALIGNMENT - 1ULL)) == 0) {
         struct heap_block *previous =
             (struct heap_block *)((uintptr_t)block - block->previous_size);
 
