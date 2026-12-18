@@ -74,6 +74,11 @@ if ! grep -Fq "[VMM] Existing Limine page tables attached via HHDM" "$LOG_PATH";
     exit 1
 fi
 
+if ! grep -Fq "[VMM] Invalid address/flag validation passed" "$LOG_PATH"; then
+    echo "VMM invalid-input validation failed." >&2
+    exit 1
+fi
+
 if ! grep -Fq "[VMM] 4-level page mapping and unmapping passed" "$LOG_PATH"; then
     echo "VMM map/unmap test failed." >&2
     exit 1
