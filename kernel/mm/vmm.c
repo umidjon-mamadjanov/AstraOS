@@ -319,7 +319,7 @@ bool vmm_region_alloc(uint64_t page_count, uint64_t *virtual_address) {
                                  page_count, &first_page);
 
     if (!found && region_search_hint != 0) {
-        found = find_region_run(0, region_search_hint, page_count,
+        found = find_region_run(0, VMM_REGION_PAGE_COUNT, page_count,
                                 &first_page);
     }
 
@@ -348,7 +348,8 @@ bool vmm_region_free(uint64_t virtual_address, uint64_t page_count) {
     }
 
     const uint64_t offset = virtual_address - VMM_REGION_BASE;
-    if (offset >= VMM_REGION_SIZE ||
+    if (page_count > VMM_REGION_PAGE_COUNT ||
+        offset >= VMM_REGION_SIZE ||
         (offset / VMM_PAGE_SIZE) > VMM_REGION_PAGE_COUNT - page_count) {
         return false;
     }
