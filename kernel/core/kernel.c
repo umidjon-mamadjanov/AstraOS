@@ -211,6 +211,32 @@ void kmain(void) {
     }
     serial_write("[VMM] Existing Limine page tables attached via HHDM\n");
 
+    uint64_t region_a = 0;
+    uint64_t region_b = 0;
+    uint64_t region_c = 0;
+    if (!vmm_region_alloc(3, &region_a) ||
+        !vmm_region_alloc(2, &region_b) ||
+        region_a != VMM_REGION_BASE ||
+        region_b != VMM_REGION_BASE + 3ULL * VMM_PAGE_SIZE ||
+        vmm_region_alloc(0, &region_c) ||
+        vmm_region_alloc(1, NULL) ||
+        vmm_region_alloc(VMM_REGION_PAGE_COUNT + 1ULL, &region_c)) {
+        serial_write("[ERROR] VMM region allocation test failed\n");
+        halt_forever();
+    }
+
+    if (!vmm_region_free(region_a, 3) ||
+        vmm_region_free(region_a, 3) ||
+        !vmm_region_alloc(3, &region_c) ||
+        region_c != region_a ||
+        !vmm_region_free(region_b, 2) ||
+        !vmm_region_free(region_c, 3) ||
+        vmm_region_free(VMM_REGION_BASE, VMM_REGION_PAGE_COUNT + 1ULL)) {
+        serial_write("[ERROR] VMM region release/reuse test failed\n");
+        halt_forever();
+    }
+    serial_write("[VMM] Virtual region allocation, reuse and bounds tests passed\n");
+
     const uint64_t test_page = pmm_alloc();
     const uint64_t test_virtual_address = 0x0000400000000000ULL;
     const struct pmm_stats before_invalid_vmm_tests = pmm_get_stats();
