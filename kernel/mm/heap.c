@@ -396,7 +396,8 @@ struct heap_stats heap_get_stats(void) {
         struct heap_block *block = extent_first_block(extent);
         struct heap_block *sentinel = extent_sentinel(extent);
 
-        while (block < sentinel && block->magic == HEAP_BLOCK_MAGIC &&
+        while ((uintptr_t)block < (uintptr_t)sentinel &&
+               block->magic == HEAP_BLOCK_MAGIC &&
                block->size >= sizeof(struct heap_block)) {
             if (block->flags == HEAP_BLOCK_FREE) {
                 ++stats.free_blocks;
