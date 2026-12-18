@@ -3,20 +3,20 @@
 .extern interrupt_dispatch
 
 .macro ISR_NOERR number
-.global isr_\\number
-.type isr_\\number, @function
-isr_\\number:
+.global isr_\number
+.type isr_\number, @function
+isr_\number:
     pushq $0
-    pushq $\\number
+    pushq $\number
     jmp isr_common
 .endm
 
 .macro ISR_ERR number
-.global isr_\\number
-.type isr_\\number, @function
-isr_\\number:
+.global isr_\number
+.type isr_\number, @function
+isr_\number:
     /* The CPU has already pushed the exception error code. */
-    pushq $\\number
+    pushq $\number
     jmp isr_common
 .endm
 
