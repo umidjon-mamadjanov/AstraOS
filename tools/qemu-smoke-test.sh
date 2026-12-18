@@ -94,6 +94,17 @@ if ! grep -Fq "[VMM] Invalid address/flag validation passed" "$LOG_PATH"; then
     exit 1
 fi
 
+for marker in \
+    "[HEAP] kmalloc alignment and coalescing passed" \
+    "[HEAP] kcalloc zeroing and overflow checks passed" \
+    "[HEAP] krealloc growth and data preservation passed" \
+    "[HEAP] kfree release and PMM accounting passed"; do
+    if ! grep -Fq "$marker" "$LOG_PATH"; then
+        echo "Kernel heap test failed: $marker" >&2
+        exit 1
+    fi
+done
+
 if ! grep -Fq "[VMM] 4-level page mapping and unmapping passed" "$LOG_PATH"; then
     echo "VMM map/unmap test failed." >&2
     exit 1
