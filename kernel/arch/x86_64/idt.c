@@ -103,13 +103,55 @@ static const char *exception_name(uint64_t vector) {
     return names[vector];
 }
 
+static void page_fault_dispatch(struct interrupt_frame *frame) {
+    uint64_t fault_address;
+    __asm__ volatile ("mov %%cr2, %0" : "=r"(fault_address));
+
+    serial_write("\n[PAGE_FAULT] #PF received, vector 14\n");
+    serial_write("[PAGE_FAULT] CR2 register captured\n");
+
+    if ((frame->error_code & 1U) == 0U) {
+        serial_write("[PAGE_FAULT] Cause: page not present\n");
+    } else {
+        serial_write("[PAGE_FAULT] Cause: protection violation\n");
+    }
+
+    if ((frame->error_code & 2U) != 0U) {
+        serial_write("[PAGE_FAULT] Access: write\n");
+    } else {
+        serial_write("[PAGE_FAULT] Access: read\n");
+    }
+
+    if ((frame->error_code & 4U) != 0U) {
+        serial_write("[PAGE_FAULT] Origin: user mode\n");
+    } else {
+        serial_write("[PAGE_FAULT] Origin: supervisor mode\n");
+    }
+
+    if ((frame->error_code & 8U) != 0U) {
+        serial_write("[PAGE_FAULT] Reserved page-table bit violation\n");
+    }
+
+    if ((frame->error_code & 16U) != 0U) {
+        serial_write("[PAGE_FAULT] Instruction fetch fault\n");
+    }
+
+    if (fault_address == 0x400000000000ULL) {
+        serial_write("[PAGE_FAULT] CR2 matches the deliberate test address\n");
+    }
+
+    serial_write("[PAGE_FAULT] Kernel halted after diagnostic\n");
+}
+
 void interrupt_dispatch(struct interrupt_frame *frame) {
     if (frame->vector == 3U) {
         serial_write("\n[EXCEPTION] Breakpoint (#BP), vector 3\n");
         return;
     }
 
-    if (frame->vector < 32U) {
+    if (frame->vector == 14U) {
+        page_fault_dispatch(frame);
+    } else if (frame->vector < 32U) {
         serial_write("\n[EXCEPTION] Fatal CPU exception: ");
         serial_write(exception_name(frame->vector));
         serial_write(". Kernel halted\n");
