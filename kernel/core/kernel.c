@@ -237,6 +237,46 @@ void kmain(void) {
     }
     serial_write("[VMM] Virtual region allocation, reuse and bounds tests passed\n");
 
+    uint64_t owned_region = 0;
+    if (!vmm_alloc(3, VMM_PAGE_WRITABLE, &owned_region) ||
+        owned_region != VMM_REGION_BASE ||
+        vmm_region_free(owned_region, 3)) {
+        serial_write("[ERROR] Integrated VMM allocation failed\n");
+        halt_forever();
+    }
+
+    volatile uint64_t *owned_memory =
+        (volatile uint64_t *)(uintptr_t)owned_region;
+    owned_memory[0] = 0x41535452414F534FULL;
+    owned_memory[PMM_PAGE_SIZE / sizeof(uint64_t)] = 0x504D4D564D4D3031ULL;
+    owned_memory[2ULL * PMM_PAGE_SIZE / sizeof(uint64_t)] = 0x5445535450415353ULL;
+
+    if (owned_memory[0] != 0x41535452414F534FULL ||
+        owned_memory[PMM_PAGE_SIZE / sizeof(uint64_t)] != 0x504D4D564D4D3031ULL ||
+        owned_memory[2ULL * PMM_PAGE_SIZE / sizeof(uint64_t)] != 0x5445535450415353ULL ||
+        !vmm_free(owned_region, 3) ||
+        vmm_free(owned_region, 3)) {
+        serial_write("[ERROR] Integrated VMM free/read-write test failed\n");
+        halt_forever();
+    }
+
+    const struct pmm_stats after_owned_free = pmm_get_stats();
+    uint64_t reused_owned_region = 0;
+    if (!vmm_alloc(3, VMM_PAGE_WRITABLE, &reused_owned_region) ||
+        reused_owned_region != owned_region ||
+        !vmm_free(reused_owned_region, 3)) {
+        serial_write("[ERROR] Integrated VMM reuse test failed\n");
+        halt_forever();
+    }
+
+    const struct pmm_stats after_owned_reuse = pmm_get_stats();
+    if (after_owned_reuse.free_pages != after_owned_free.free_pages) {
+        serial_write("[ERROR] Integrated VMM physical-page accounting failed\n");
+        halt_forever();
+    }
+    serial_write("[VMM] Integrated physical/virtual allocation and free passed\n");
+    serial_write("[VMM] Owned-region protection and reuse passed\n");
+
     const uint64_t test_page = pmm_alloc();
     const uint64_t test_virtual_address = 0x0000400000000000ULL;
     const struct pmm_stats before_invalid_vmm_tests = pmm_get_stats();
