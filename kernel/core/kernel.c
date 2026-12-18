@@ -4,6 +4,7 @@
 #include <limine.h>
 #include "arch/x86_64/gdt.h"
 #include "arch/x86_64/interrupts.h"
+#include "mm/pmm.h"
 
 /* AstraOS Kernel 0.1.0-dev: initial x86_64 boot bring-up prototype. */
 
@@ -11,6 +12,12 @@
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(3);
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_memmap_request memmap_request = {
+    .id = LIMINE_MEMMAP_REQUEST_ID,
+    .revision = 0
+};
 
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_framebuffer_request framebuffer_request = {
@@ -131,16 +138,60 @@ void kmain(void) {
         }
     }
 
-    serial_write("[OK] AstraOS kernel reached main entry\n");
-    serial_write("[TEST] Triggering a deliberate unmapped-page read\n");
-    __asm__ volatile (
-        "movabs $0x400000000000, %%rax\n"
-        "movq (%%rax), %%rax\n"
-        :
-        :
-        : "rax", "memory"
-    );
+    if (memmap_request.response == NULL) {
+        serial_write("[ERROR] Limine memory map response is missing\n");
+        halt_forever();
+    }
 
-    serial_write("[ERROR] Expected page fault did not occur\n");
+    if (!pmm_init(memmap_request.response->entries,
+                  memmap_request.response->entry_count)) {
+        serial_write("[ERROR] Physical memory manager initialization failed\n");
+        halt_forever();
+    }
+
+    const struct pmm_stats initial_stats = pmm_get_stats();
+    serial_write("[PMM] Bitmap allocator initialized (4 GiB address limit)\n");
+
+    const uint64_t page_a = pmm_alloc();
+    const uint64_t page_b = pmm_alloc();
+    const uint64_t page_c = pmm_alloc();
+
+    if (page_a == 0 || page_b == 0 || page_c == 0 ||
+        page_a == page_b || page_a == page_c || page_b == page_c ||
+        (page_a % PMM_PAGE_SIZE) != 0 ||
+        (page_b % PMM_PAGE_SIZE) != 0 ||
+        (page_c % PMM_PAGE_SIZE) != 0) {
+        serial_write("[ERROR] PMM allocation test failed\n");
+        halt_forever();
+    }
+
+    if (!pmm_free(page_b)) {
+        serial_write("[ERROR] PMM free test failed\n");
+        halt_forever();
+    }
+
+    const uint64_t page_d = pmm_alloc();
+    if (page_d != page_b) {
+        serial_write("[ERROR] PMM first-fit reuse test failed\n");
+        halt_forever();
+    }
+
+    if (!pmm_free(page_a) || !pmm_free(page_c) ||
+        !pmm_free(page_d) || pmm_free(page_d)) {
+        serial_write("[ERROR] PMM release/double-free test failed\n");
+        halt_forever();
+    }
+
+    const struct pmm_stats final_stats = pmm_get_stats();
+    if (final_stats.free_pages != initial_stats.free_pages ||
+        final_stats.managed_pages != initial_stats.managed_pages) {
+        serial_write("[ERROR] PMM accounting invariant failed\n");
+        halt_forever();
+    }
+
+    serial_write("[PMM] Allocated 3 pages, reused 1, freed all 3\n");
+    serial_write("[PMM] Double-free protection passed\n");
+    serial_write("[PMM] Free-page accounting invariant passed\n");
+    serial_write("[OK] AstraOS kernel reached main entry\n");
     halt_forever();
 }
