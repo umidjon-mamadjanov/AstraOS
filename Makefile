@@ -30,6 +30,7 @@ $(LIMINE_HEADER):
 	$(MAKE) deps
 
 $(BUILD_DIR)/kernel/core/kernel.o: $(LIMINE_HEADER)
+$(BUILD_DIR)/kernel/mm/pmm.o: $(LIMINE_HEADER)
 
 $(BUILD_DIR)/%.o: %.c
 	mkdir -p $(dir $@)
