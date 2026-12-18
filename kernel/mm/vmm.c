@@ -20,9 +20,56 @@ struct created_table {
     uint64_t physical;
 };
 
+#define VMM_REGION_BITMAP_WORDS (VMM_REGION_PAGE_COUNT / 64ULL)
+
 static uint64_t hhdm_offset;
 static uint64_t root_table_physical;
+static uint64_t region_bitmap[VMM_REGION_BITMAP_WORDS];
+static uint64_t region_search_hint;
 static bool initialized;
+
+static bool region_page_is_used(uint64_t page_index) {
+    const uint64_t word = page_index / 64ULL;
+    const uint64_t bit = page_index % 64ULL;
+    return (region_bitmap[word] & (1ULL << bit)) != 0;
+}
+
+static void region_page_set(uint64_t page_index) {
+    const uint64_t word = page_index / 64ULL;
+    const uint64_t bit = page_index % 64ULL;
+    region_bitmap[word] |= 1ULL << bit;
+}
+
+static void region_page_clear(uint64_t page_index) {
+    const uint64_t word = page_index / 64ULL;
+    const uint64_t bit = page_index % 64ULL;
+    region_bitmap[word] &= ~(1ULL << bit);
+}
+
+static bool find_region_run(uint64_t begin, uint64_t end,
+                            uint64_t page_count, uint64_t *first_page) {
+    if (begin >= end || page_count > end - begin) {
+        return false;
+    }
+
+    uint64_t candidate = begin;
+    while (candidate <= end - page_count) {
+        uint64_t offset = 0;
+        while (offset < page_count &&
+               !region_page_is_used(candidate + offset)) {
+            ++offset;
+        }
+
+        if (offset == page_count) {
+            *first_page = candidate;
+            return true;
+        }
+
+        candidate += offset + 1ULL;
+    }
+
+    return false;
+}
 
 static bool is_canonical(uint64_t address) {
     const uint64_t upper = address >> 48U;
@@ -142,6 +189,11 @@ bool vmm_init(uint64_t offset) {
 
     hhdm_offset = offset;
 
+    for (uint64_t i = 0; i < VMM_REGION_BITMAP_WORDS; ++i) {
+        region_bitmap[i] = 0;
+    }
+    region_search_hint = 0;
+
     uint64_t *root = table_from_physical(root_table_physical);
     if (root == NULL) {
         return false;
@@ -253,5 +305,70 @@ bool vmm_unmap(uint64_t virtual_address, uint64_t *physical_address) {
 
     pt[pt_index] = 0;
     __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    return true;
+}
+
+bool vmm_region_alloc(uint64_t page_count, uint64_t *virtual_address) {
+    if (!initialized || virtual_address == NULL || page_count == 0 ||
+        page_count > VMM_REGION_PAGE_COUNT) {
+        return false;
+    }
+
+    uint64_t first_page = 0;
+    bool found = find_region_run(region_search_hint, VMM_REGION_PAGE_COUNT,
+                                 page_count, &first_page);
+
+    if (!found && region_search_hint != 0) {
+        found = find_region_run(0, region_search_hint, page_count,
+                                &first_page);
+    }
+
+    if (!found) {
+        return false;
+    }
+
+    for (uint64_t i = 0; i < page_count; ++i) {
+        region_page_set(first_page + i);
+    }
+
+    region_search_hint = first_page + page_count;
+    if (region_search_hint == VMM_REGION_PAGE_COUNT) {
+        region_search_hint = 0;
+    }
+
+    *virtual_address = VMM_REGION_BASE + first_page * VMM_PAGE_SIZE;
+    return true;
+}
+
+bool vmm_region_free(uint64_t virtual_address, uint64_t page_count) {
+    if (!initialized || page_count == 0 ||
+        virtual_address < VMM_REGION_BASE ||
+        (virtual_address & (VMM_PAGE_SIZE - 1ULL)) != 0) {
+        return false;
+    }
+
+    const uint64_t offset = virtual_address - VMM_REGION_BASE;
+    if (offset >= VMM_REGION_SIZE ||
+        (offset / VMM_PAGE_SIZE) > VMM_REGION_PAGE_COUNT - page_count) {
+        return false;
+    }
+
+    const uint64_t first_page = offset / VMM_PAGE_SIZE;
+
+    /* Validate the complete range before changing any allocation bits. */
+    for (uint64_t i = 0; i < page_count; ++i) {
+        if (!region_page_is_used(first_page + i)) {
+            return false;
+        }
+    }
+
+    for (uint64_t i = 0; i < page_count; ++i) {
+        region_page_clear(first_page + i);
+    }
+
+    if (first_page < region_search_hint) {
+        region_search_hint = first_page;
+    }
+
     return true;
 }
