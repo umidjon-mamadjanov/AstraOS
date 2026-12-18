@@ -73,7 +73,18 @@ static void write_hex(uint64_t value) {
 }
 
 void interrupt_dispatch(struct interrupt_frame *frame) {
-    serial_write("\n[EXCEPTION] CPU exception; system halted. Vector=");
+    if (frame->vector == 3U) {
+        serial_write("\n[EXCEPTION] Breakpoint (#BP) received. Vector=");
+        write_hex(frame->vector);
+        serial_write(" Error=");
+        write_hex(frame->error_code);
+        serial_write(" RIP=");
+        write_hex(frame->rip);
+        serial_write("\n");
+        return;
+    }
+
+    serial_write("\n[EXCEPTION] Unhandled CPU exception; system halted. Vector=");
     write_hex(frame->vector);
     serial_write(" Error=");
     write_hex(frame->error_code);
