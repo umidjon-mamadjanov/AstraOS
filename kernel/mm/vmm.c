@@ -10,6 +10,15 @@
 #define PAGE_ENTRY_USER         (1ULL << 2)
 #define PAGE_ENTRY_LARGE        (1ULL << 7)
 #define PAGE_TABLE_ENTRIES      512ULL
+#define VMM_ALLOWED_FLAGS       (VMM_PAGE_PRESENT | VMM_PAGE_WRITABLE | \
+                                 VMM_PAGE_USER | VMM_PAGE_WRITE_THROUGH | \
+                                 VMM_PAGE_CACHE_DISABLE | VMM_PAGE_GLOBAL)
+
+struct created_table {
+    uint64_t *parent;
+    uint16_t index;
+    uint64_t physical;
+};
 
 static uint64_t hhdm_offset;
 static uint64_t root_table_physical;
@@ -26,7 +35,12 @@ static bool physical_to_virtual(uint64_t physical, uint64_t **virtual_address) {
         return false;
     }
 
-    *virtual_address = (uint64_t *)(uintptr_t)(hhdm_offset + physical);
+    const uint64_t address = hhdm_offset + physical;
+    if (!is_canonical(address)) {
+        return false;
+    }
+
+    *virtual_address = (uint64_t *)(uintptr_t)address;
     return true;
 }
 
@@ -58,7 +72,10 @@ static uint64_t allocate_table(void) {
 }
 
 static bool get_or_create_table(uint64_t *parent, uint16_t index,
-                                bool user_access, uint64_t **child) {
+                                bool user_access, bool writable_access,
+                                uint64_t **child,
+                                struct created_table *created,
+                                size_t *created_count) {
     uint64_t entry = parent[index];
 
     if ((entry & PAGE_ENTRY_PRESENT) == 0) {
@@ -67,31 +84,52 @@ static bool get_or_create_table(uint64_t *parent, uint16_t index,
             return false;
         }
 
-        entry = physical | PAGE_ENTRY_PRESENT | PAGE_ENTRY_WRITABLE;
+        entry = physical | PAGE_ENTRY_PRESENT;
+        if (writable_access) {
+            entry |= PAGE_ENTRY_WRITABLE;
+        }
         if (user_access) {
             entry |= PAGE_ENTRY_USER;
         }
+
         parent[index] = entry;
+        created[*created_count].parent = parent;
+        created[*created_count].index = index;
+        created[*created_count].physical = physical;
+        ++(*created_count);
     } else {
         if ((entry & PAGE_ENTRY_LARGE) != 0) {
             return false;
         }
 
-        if ((entry & PAGE_ENTRY_WRITABLE) == 0) {
-            entry |= PAGE_ENTRY_WRITABLE;
+        /*
+         * Parent permissions are never silently widened. A caller must not
+         * weaken protections that may apply to existing sibling mappings.
+         */
+        if (writable_access && (entry & PAGE_ENTRY_WRITABLE) == 0) {
+            return false;
         }
         if (user_access && (entry & PAGE_ENTRY_USER) == 0) {
-            entry |= PAGE_ENTRY_USER;
+            return false;
         }
-        parent[index] = entry;
     }
 
     *child = table_from_physical(entry);
     return *child != NULL;
 }
 
+static void rollback_created_tables(struct created_table *created,
+                                    size_t created_count) {
+    while (created_count > 0) {
+        --created_count;
+        created[created_count].parent[created[created_count].index] = 0;
+        (void)pmm_free(created[created_count].physical);
+    }
+}
+
 bool vmm_init(uint64_t offset) {
-    if (initialized || (offset & (VMM_PAGE_SIZE - 1ULL)) != 0) {
+    if (initialized || (offset & (VMM_PAGE_SIZE - 1ULL)) != 0 ||
+        !is_canonical(offset)) {
         return false;
     }
 
@@ -118,34 +156,43 @@ bool vmm_map(uint64_t virtual_address, uint64_t physical_address,
     if (!initialized || !is_canonical(virtual_address) ||
         (virtual_address & (VMM_PAGE_SIZE - 1ULL)) != 0 ||
         (physical_address & (VMM_PAGE_SIZE - 1ULL)) != 0 ||
-        (physical_address & ~PAGE_ENTRY_ADDRESS_MASK) != 0) {
+        (physical_address & ~PAGE_ENTRY_ADDRESS_MASK) != 0 ||
+        (flags & ~VMM_ALLOWED_FLAGS) != 0) {
         return false;
     }
 
     const bool user_access = (flags & VMM_PAGE_USER) != 0;
+    const bool writable_access = (flags & VMM_PAGE_WRITABLE) != 0;
     const uint16_t pml4_index = (uint16_t)((virtual_address >> 39U) & 0x1FFU);
     const uint16_t pdpt_index = (uint16_t)((virtual_address >> 30U) & 0x1FFU);
     const uint16_t pd_index = (uint16_t)((virtual_address >> 21U) & 0x1FFU);
     const uint16_t pt_index = (uint16_t)((virtual_address >> 12U) & 0x1FFU);
 
+    struct created_table created[3];
+    size_t created_count = 0;
     uint64_t *pml4 = table_from_physical(root_table_physical);
     uint64_t *pdpt = NULL;
     uint64_t *pd = NULL;
     uint64_t *pt = NULL;
 
     if (pml4 == NULL ||
-        !get_or_create_table(pml4, pml4_index, user_access, &pdpt) ||
-        !get_or_create_table(pdpt, pdpt_index, user_access, &pd) ||
-        !get_or_create_table(pd, pd_index, user_access, &pt)) {
+        !get_or_create_table(pml4, pml4_index, user_access, writable_access,
+                             &pdpt, created, &created_count) ||
+        !get_or_create_table(pdpt, pdpt_index, user_access, writable_access,
+                             &pd, created, &created_count) ||
+        !get_or_create_table(pd, pd_index, user_access, writable_access,
+                             &pt, created, &created_count)) {
+        rollback_created_tables(created, created_count);
         return false;
     }
 
     if ((pt[pt_index] & PAGE_ENTRY_PRESENT) != 0) {
+        rollback_created_tables(created, created_count);
         return false;
     }
 
     uint64_t entry_flags = PAGE_ENTRY_PRESENT;
-    if ((flags & VMM_PAGE_WRITABLE) != 0) {
+    if (writable_access) {
         entry_flags |= PAGE_ENTRY_WRITABLE;
     }
     if (user_access) {
