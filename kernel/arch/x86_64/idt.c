@@ -23,11 +23,10 @@ struct idt_pointer {
 
 static struct idt_entry idt[IDT_ENTRIES];
 
-extern void *isr_stub_table[32];
-extern void isr_default(void);
+extern void *isr_stub_table[IDT_ENTRIES];
 extern void serial_write(const char *text);
 
-static void idt_set_gate(uint8_t vector, uintptr_t handler) {
+static void idt_set_gate(uint16_t vector, uintptr_t handler) {
     idt[vector] = (struct idt_entry) {
         .offset_low = (uint16_t)(handler & 0xFFFFU),
         .selector = KERNEL_CODE_SELECTOR,
@@ -48,12 +47,8 @@ static void pic_disable(void) {
 void idt_init(void) {
     __asm__ volatile ("cli" ::: "memory");
 
-    for (size_t vector = 0; vector < IDT_ENTRIES; ++vector) {
-        idt_set_gate((uint8_t)vector, (uintptr_t)isr_default);
-    }
-
-    for (size_t vector = 0; vector < 32U; ++vector) {
-        idt_set_gate((uint8_t)vector, (uintptr_t)isr_stub_table[vector]);
+    for (uint16_t vector = 0; vector < IDT_ENTRIES; ++vector) {
+        idt_set_gate(vector, (uintptr_t)isr_stub_table[vector]);
     }
 
     pic_disable();
