@@ -16,7 +16,7 @@ CFLAGS := --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra -Werror \
 ASFLAGS := --target=x86_64-unknown-none-elf -m64 -ffreestanding -fno-pic -fno-pie
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker.ld
 
-KERNEL_C_SOURCES := kernel/core/kernel.c kernel/arch/x86_64/gdt.c kernel/arch/x86_64/idt.c kernel/mm/pmm.c
+KERNEL_C_SOURCES := kernel/core/kernel.c kernel/arch/x86_64/gdt.c kernel/arch/x86_64/idt.c kernel/mm/pmm.c kernel/mm/vmm.c
 KERNEL_ASM_SOURCES := kernel/arch/x86_64/gdt.S kernel/arch/x86_64/interrupts.S
 KERNEL_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(KERNEL_C_SOURCES)) \
                   $(patsubst %.S,$(BUILD_DIR)/%.asm.o,$(KERNEL_ASM_SOURCES))
