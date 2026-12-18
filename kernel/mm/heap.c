@@ -240,17 +240,17 @@ static struct heap_extent *find_extent_for_pointer(uintptr_t pointer) {
     return NULL;
 }
 
-bool kfree(void *pointer) {
-    if (pointer == NULL) {
-        return true;
-    }
-    if (!heap_initialized) {
+static bool find_allocated_block(void *pointer,
+                                  struct heap_extent **found_extent,
+                                  struct heap_block **found_block) {
+    const uintptr_t address = (uintptr_t)pointer;
+    if (address < sizeof(struct heap_block) ||
+        (address & (HEAP_ALIGNMENT - 1ULL)) != 0) {
         return false;
     }
 
-    const uintptr_t address = (uintptr_t)pointer;
     struct heap_extent *extent = find_extent_for_pointer(address);
-    if (extent == NULL || address < sizeof(struct heap_block)) {
+    if (extent == NULL) {
         return false;
     }
 
@@ -266,9 +266,32 @@ bool kfree(void *pointer) {
         block->flags != HEAP_BLOCK_ALLOCATED ||
         block->size < sizeof(struct heap_block) ||
         (block->size & (HEAP_ALIGNMENT - 1ULL)) != 0 ||
-        (uintptr_t)block + block->size > (uintptr_t)sentinel) {
+        (uintptr_t)block + block->size > (uintptr_t)sentinel ||
+        block->requested_size > block->size - sizeof(struct heap_block)) {
         return false;
     }
+
+    *found_extent = extent;
+    *found_block = block;
+    return true;
+}
+
+bool kfree(void *pointer) {
+    if (pointer == NULL) {
+        return true;
+    }
+    if (!heap_initialized) {
+        return false;
+    }
+
+    struct heap_extent *extent = NULL;
+    struct heap_block *block = NULL;
+    if (!find_allocated_block(pointer, &extent, &block)) {
+        return false;
+    }
+
+    struct heap_block *first = extent_first_block(extent);
+    struct heap_block *sentinel = extent_sentinel(extent);
 
     block->flags = HEAP_BLOCK_FREE;
     block->requested_size = 0;
@@ -342,18 +365,12 @@ void *krealloc(void *pointer, size_t new_size) {
         return NULL;
     }
 
-    struct heap_extent *extent =
-        find_extent_for_pointer((uintptr_t)pointer);
-    if (extent == NULL || (uintptr_t)pointer < sizeof(struct heap_block)) {
+    struct heap_extent *extent = NULL;
+    struct heap_block *block = NULL;
+    if (!find_allocated_block(pointer, &extent, &block)) {
         return NULL;
     }
-
-    struct heap_block *block = (struct heap_block *)(
-        (uintptr_t)pointer - sizeof(struct heap_block));
-    if (block->magic != HEAP_BLOCK_MAGIC ||
-        block->flags != HEAP_BLOCK_ALLOCATED) {
-        return NULL;
-    }
+    (void)extent;
 
     const size_t old_size = (size_t)block->requested_size;
     if (new_size <= block->size - sizeof(struct heap_block)) {
