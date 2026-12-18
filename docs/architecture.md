@@ -24,9 +24,13 @@ invalidates individual translations with `invlpg`.
 
 A separate 1 GiB virtual-region arena begins at `0x0000500000000000`. Its bitmap
 allocator reserves contiguous 4 KiB virtual-page ranges and supports release and
-first-fit reuse. Releasing a region only releases its virtual-address reservation;
-the caller must unmap its pages and release owned physical pages separately.
+first-fit reuse. The lower-level region API only reserves virtual addresses.
+The integrated `vmm_alloc()` API reserves a region, allocates physical pages,
+maps them, and records ownership. `vmm_free()` verifies the complete allocation,
+unmaps its pages, releases the physical pages, and then releases the virtual region.
+Raw region release rejects ranges currently owned by the integrated allocator.
 
 These allocators are an early single-CPU prototype. They do not yet provide locking,
-SMP safety, demand paging, page-table reclamation, or allocation ownership tracking.
-The 4 GiB PMM limit and fixed virtual-region arena are temporary design constraints.
+SMP safety, demand paging, page-table reclamation, or robust recovery from allocator
+metadata corruption. The 4 GiB PMM limit and fixed virtual-region arena are temporary
+design constraints.
