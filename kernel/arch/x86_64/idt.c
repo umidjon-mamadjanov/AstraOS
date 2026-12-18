@@ -61,13 +61,62 @@ void idt_init(void) {
     __asm__ volatile ("lidt %0" : : "m"(pointer) : "memory");
 }
 
+static const char *exception_name(uint64_t vector) {
+    static const char *const names[32] = {
+        "#DE Divide Error",
+        "#DB Debug",
+        "NMI",
+        "#BP Breakpoint",
+        "#OF Overflow",
+        "#BR Bound Range",
+        "#UD Invalid Opcode",
+        "#NM Device Not Available",
+        "#DF Double Fault",
+        "Reserved",
+        "#TS Invalid TSS",
+        "#NP Segment Not Present",
+        "#SS Stack-Segment Fault",
+        "#GP General Protection Fault",
+        "#PF Page Fault",
+        "Reserved",
+        "#MF x87 Floating-Point",
+        "#AC Alignment Check",
+        "#MC Machine Check",
+        "#XM SIMD Floating-Point",
+        "#VE Virtualization Exception",
+        "#CP Control Protection",
+        "Reserved",
+        "Reserved",
+        "Reserved",
+        "Reserved",
+        "Reserved",
+        "Reserved",
+        "Reserved",
+        "#VC VMM Communication",
+        "#SX Security Exception",
+        "Reserved"
+    };
+
+    if (vector >= 32U) {
+        return "Non-exception vector";
+    }
+    return names[vector];
+}
+
 void interrupt_dispatch(struct interrupt_frame *frame) {
     if (frame->vector == 3U) {
         serial_write("\n[EXCEPTION] Breakpoint (#BP), vector 3\n");
         return;
     }
 
-    serial_write("\n[EXCEPTION] Unhandled CPU exception; system halted\n");
+    if (frame->vector < 32U) {
+        serial_write("\n[EXCEPTION] Fatal CPU exception: ");
+        serial_write(exception_name(frame->vector));
+        serial_write(". Kernel halted\n");
+    } else {
+        serial_write("\n[INTERRUPT] Unexpected vector; kernel halted\n");
+    }
+
     for (;;) {
         __asm__ volatile ("cli; hlt" ::: "memory");
     }
