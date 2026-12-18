@@ -69,4 +69,19 @@ if ! grep -Fq "[PMM] Free-page accounting invariant passed" "$LOG_PATH"; then
     exit 1
 fi
 
+if ! grep -Fq "[VMM] Existing Limine page tables attached via HHDM" "$LOG_PATH"; then
+    echo "VMM did not attach to the bootloader page tables." >&2
+    exit 1
+fi
+
+if ! grep -Fq "[VMM] 4-level page mapping and unmapping passed" "$LOG_PATH"; then
+    echo "VMM map/unmap test failed." >&2
+    exit 1
+fi
+
+if ! grep -Fq "[VMM] Duplicate mapping protection passed" "$LOG_PATH"; then
+    echo "VMM duplicate-mapping protection test failed." >&2
+    exit 1
+fi
+
 echo "AstraOS QEMU smoke test passed."
