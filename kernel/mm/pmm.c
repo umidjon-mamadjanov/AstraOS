@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <limine.h>
 #include "mm/pmm.h"
 
 /*
@@ -43,7 +44,7 @@ bool pmm_init(struct limine_memmap_entry **entries, uint64_t entry_count) {
     for (uint64_t i = 0; i < entry_count; ++i) {
         const struct limine_memmap_entry *entry = entries[i];
 
-        if (entry == NULL || entry->type != 0 || entry->length == 0) {
+        if (entry == NULL || entry->type != LIMINE_MEMMAP_USABLE || entry->length == 0) {
             continue;
         }
 
