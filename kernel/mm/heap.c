@@ -26,6 +26,7 @@ struct heap_block {
     uint64_t requested_size;
     struct heap_block *next_free;
     struct heap_block *previous_free;
+    uint64_t reserved;
 };
 
 static struct heap_extent *extent_list;
@@ -128,6 +129,7 @@ static bool heap_grow(size_t minimum_payload) {
     first->requested_size = 0;
     first->next_free = NULL;
     first->previous_free = NULL;
+    first->reserved = 0;
 
     sentinel->magic = HEAP_BLOCK_MAGIC;
     sentinel->size = 0;
@@ -136,6 +138,7 @@ static bool heap_grow(size_t minimum_payload) {
     sentinel->requested_size = 0;
     sentinel->next_free = NULL;
     sentinel->previous_free = NULL;
+    sentinel->reserved = 0;
 
     extent_list = extent;
     free_list_insert(first);
@@ -190,6 +193,7 @@ void *kmalloc(size_t size) {
             remainder->requested_size = 0;
             remainder->next_free = NULL;
             remainder->previous_free = NULL;
+            remainder->reserved = 0;
 
             struct heap_block *after_remainder = next_block(remainder);
             after_remainder->previous_size = remainder_size;
@@ -202,6 +206,7 @@ void *kmalloc(size_t size) {
         block->requested_size = size;
         block->next_free = NULL;
         block->previous_free = NULL;
+        block->reserved = 0;
 
         return (void *)((uintptr_t)block + sizeof(struct heap_block));
     }
