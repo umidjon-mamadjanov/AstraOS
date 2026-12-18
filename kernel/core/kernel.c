@@ -213,8 +213,26 @@ void kmain(void) {
 
     const uint64_t test_page = pmm_alloc();
     const uint64_t test_virtual_address = 0x0000400000000000ULL;
+    const struct pmm_stats before_invalid_vmm_tests = pmm_get_stats();
+
     if (test_page == 0 ||
-        !vmm_map(test_virtual_address, test_page, VMM_PAGE_WRITABLE)) {
+        vmm_map(test_virtual_address + 1ULL, test_page, VMM_PAGE_WRITABLE) ||
+        vmm_map(0x0000800000000000ULL, test_page, VMM_PAGE_WRITABLE) ||
+        vmm_map(test_virtual_address, test_page, 1ULL << 63U) ||
+        vmm_unmap(test_virtual_address + VMM_PAGE_SIZE, NULL)) {
+        serial_write("[ERROR] VMM invalid-input validation failed\n");
+        halt_forever();
+    }
+
+    const struct pmm_stats after_invalid_vmm_tests = pmm_get_stats();
+    if (after_invalid_vmm_tests.free_pages !=
+        before_invalid_vmm_tests.free_pages) {
+        serial_write("[ERROR] Invalid VMM calls leaked page-table pages\n");
+        halt_forever();
+    }
+    serial_write("[VMM] Invalid address/flag validation passed\n");
+
+    if (!vmm_map(test_virtual_address, test_page, VMM_PAGE_WRITABLE)) {
         serial_write("[ERROR] VMM map test failed\n");
         halt_forever();
     }
