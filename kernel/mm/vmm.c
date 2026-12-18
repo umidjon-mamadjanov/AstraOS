@@ -1,0 +1,209 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include "mm/pmm.h"
+#include "mm/vmm.h"
+
+#define PAGE_ENTRY_ADDRESS_MASK 0x000FFFFFFFFFF000ULL
+#define PAGE_ENTRY_PRESENT      (1ULL << 0)
+#define PAGE_ENTRY_WRITABLE     (1ULL << 1)
+#define PAGE_ENTRY_USER         (1ULL << 2)
+#define PAGE_ENTRY_LARGE        (1ULL << 7)
+#define PAGE_TABLE_ENTRIES      512ULL
+
+static uint64_t hhdm_offset;
+static uint64_t root_table_physical;
+static bool initialized;
+
+static bool is_canonical(uint64_t address) {
+    const uint64_t upper = address >> 48U;
+    const bool sign = ((address >> 47U) & 1U) != 0;
+    return sign ? upper == 0xFFFFU : upper == 0;
+}
+
+static bool physical_to_virtual(uint64_t physical, uint64_t **virtual_address) {
+    if (physical > UINT64_MAX - hhdm_offset) {
+        return false;
+    }
+
+    *virtual_address = (uint64_t *)(uintptr_t)(hhdm_offset + physical);
+    return true;
+}
+
+static uint64_t *table_from_physical(uint64_t physical) {
+    uint64_t *table = NULL;
+    if (!physical_to_virtual(physical & PAGE_ENTRY_ADDRESS_MASK, &table)) {
+        return NULL;
+    }
+    return table;
+}
+
+static uint64_t allocate_table(void) {
+    const uint64_t physical = pmm_alloc();
+    if (physical == 0) {
+        return 0;
+    }
+
+    uint64_t *table = NULL;
+    if (!physical_to_virtual(physical, &table)) {
+        (void)pmm_free(physical);
+        return 0;
+    }
+
+    for (uint64_t i = 0; i < PAGE_TABLE_ENTRIES; ++i) {
+        table[i] = 0;
+    }
+
+    return physical;
+}
+
+static bool get_or_create_table(uint64_t *parent, uint16_t index,
+                                bool user_access, uint64_t **child) {
+    uint64_t entry = parent[index];
+
+    if ((entry & PAGE_ENTRY_PRESENT) == 0) {
+        const uint64_t physical = allocate_table();
+        if (physical == 0) {
+            return false;
+        }
+
+        entry = physical | PAGE_ENTRY_PRESENT | PAGE_ENTRY_WRITABLE;
+        if (user_access) {
+            entry |= PAGE_ENTRY_USER;
+        }
+        parent[index] = entry;
+    } else {
+        if ((entry & PAGE_ENTRY_LARGE) != 0) {
+            return false;
+        }
+
+        if ((entry & PAGE_ENTRY_WRITABLE) == 0) {
+            entry |= PAGE_ENTRY_WRITABLE;
+        }
+        if (user_access && (entry & PAGE_ENTRY_USER) == 0) {
+            entry |= PAGE_ENTRY_USER;
+        }
+        parent[index] = entry;
+    }
+
+    *child = table_from_physical(entry);
+    return *child != NULL;
+}
+
+bool vmm_init(uint64_t offset) {
+    if (initialized || (offset & (VMM_PAGE_SIZE - 1ULL)) != 0) {
+        return false;
+    }
+
+    uint64_t cr3;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    root_table_physical = cr3 & PAGE_ENTRY_ADDRESS_MASK;
+    if (root_table_physical == 0) {
+        return false;
+    }
+
+    hhdm_offset = offset;
+
+    uint64_t *root = table_from_physical(root_table_physical);
+    if (root == NULL) {
+        return false;
+    }
+
+    initialized = true;
+    return true;
+}
+
+bool vmm_map(uint64_t virtual_address, uint64_t physical_address,
+             uint64_t flags) {
+    if (!initialized || !is_canonical(virtual_address) ||
+        (virtual_address & (VMM_PAGE_SIZE - 1ULL)) != 0 ||
+        (physical_address & (VMM_PAGE_SIZE - 1ULL)) != 0 ||
+        (physical_address & ~PAGE_ENTRY_ADDRESS_MASK) != 0) {
+        return false;
+    }
+
+    const bool user_access = (flags & VMM_PAGE_USER) != 0;
+    const uint16_t pml4_index = (uint16_t)((virtual_address >> 39U) & 0x1FFU);
+    const uint16_t pdpt_index = (uint16_t)((virtual_address >> 30U) & 0x1FFU);
+    const uint16_t pd_index = (uint16_t)((virtual_address >> 21U) & 0x1FFU);
+    const uint16_t pt_index = (uint16_t)((virtual_address >> 12U) & 0x1FFU);
+
+    uint64_t *pml4 = table_from_physical(root_table_physical);
+    uint64_t *pdpt = NULL;
+    uint64_t *pd = NULL;
+    uint64_t *pt = NULL;
+
+    if (pml4 == NULL ||
+        !get_or_create_table(pml4, pml4_index, user_access, &pdpt) ||
+        !get_or_create_table(pdpt, pdpt_index, user_access, &pd) ||
+        !get_or_create_table(pd, pd_index, user_access, &pt)) {
+        return false;
+    }
+
+    if ((pt[pt_index] & PAGE_ENTRY_PRESENT) != 0) {
+        return false;
+    }
+
+    uint64_t entry_flags = PAGE_ENTRY_PRESENT;
+    if ((flags & VMM_PAGE_WRITABLE) != 0) {
+        entry_flags |= PAGE_ENTRY_WRITABLE;
+    }
+    if (user_access) {
+        entry_flags |= PAGE_ENTRY_USER;
+    }
+    if ((flags & VMM_PAGE_WRITE_THROUGH) != 0) {
+        entry_flags |= (1ULL << 3);
+    }
+    if ((flags & VMM_PAGE_CACHE_DISABLE) != 0) {
+        entry_flags |= (1ULL << 4);
+    }
+    if ((flags & VMM_PAGE_GLOBAL) != 0) {
+        entry_flags |= (1ULL << 8);
+    }
+
+    pt[pt_index] = (physical_address & PAGE_ENTRY_ADDRESS_MASK) | entry_flags;
+    __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    return true;
+}
+
+bool vmm_unmap(uint64_t virtual_address, uint64_t *physical_address) {
+    if (!initialized || !is_canonical(virtual_address) ||
+        (virtual_address & (VMM_PAGE_SIZE - 1ULL)) != 0) {
+        return false;
+    }
+
+    const uint16_t pml4_index = (uint16_t)((virtual_address >> 39U) & 0x1FFU);
+    const uint16_t pdpt_index = (uint16_t)((virtual_address >> 30U) & 0x1FFU);
+    const uint16_t pd_index = (uint16_t)((virtual_address >> 21U) & 0x1FFU);
+    const uint16_t pt_index = (uint16_t)((virtual_address >> 12U) & 0x1FFU);
+
+    uint64_t *pml4 = table_from_physical(root_table_physical);
+    if (pml4 == NULL || (pml4[pml4_index] & PAGE_ENTRY_PRESENT) == 0) {
+        return false;
+    }
+
+    uint64_t *pdpt = table_from_physical(pml4[pml4_index]);
+    if (pdpt == NULL || (pdpt[pdpt_index] & PAGE_ENTRY_PRESENT) == 0 ||
+        (pdpt[pdpt_index] & PAGE_ENTRY_LARGE) != 0) {
+        return false;
+    }
+
+    uint64_t *pd = table_from_physical(pdpt[pdpt_index]);
+    if (pd == NULL || (pd[pd_index] & PAGE_ENTRY_PRESENT) == 0 ||
+        (pd[pd_index] & PAGE_ENTRY_LARGE) != 0) {
+        return false;
+    }
+
+    uint64_t *pt = table_from_physical(pd[pd_index]);
+    if (pt == NULL || (pt[pt_index] & PAGE_ENTRY_PRESENT) == 0) {
+        return false;
+    }
+
+    const uint64_t entry = pt[pt_index];
+    if (physical_address != NULL) {
+        *physical_address = entry & PAGE_ENTRY_ADDRESS_MASK;
+    }
+
+    pt[pt_index] = 0;
+    __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    return true;
+}
