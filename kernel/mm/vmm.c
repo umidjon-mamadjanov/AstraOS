@@ -25,6 +25,7 @@ struct created_table {
 static uint64_t hhdm_offset;
 static uint64_t root_table_physical;
 static uint64_t region_bitmap[VMM_REGION_BITMAP_WORDS];
+static uint64_t owned_bitmap[VMM_REGION_BITMAP_WORDS];
 static uint64_t region_search_hint;
 static bool initialized;
 
@@ -44,6 +45,70 @@ static void region_page_clear(uint64_t page_index) {
     const uint64_t word = page_index / 64ULL;
     const uint64_t bit = page_index % 64ULL;
     region_bitmap[word] &= ~(1ULL << bit);
+}
+
+
+static bool owned_page_is_set(uint64_t page_index) {
+    return (owned_bitmap[page_index / 64ULL] &
+            (1ULL << (page_index % 64ULL))) != 0;
+}
+
+static void owned_page_set(uint64_t page_index) {
+    owned_bitmap[page_index / 64ULL] |= 1ULL << (page_index % 64ULL);
+}
+
+static void owned_page_clear(uint64_t page_index) {
+    owned_bitmap[page_index / 64ULL] &= ~(1ULL << (page_index % 64ULL));
+}
+
+static bool region_range_valid(uint64_t address, uint64_t count,
+                               uint64_t *first_page) {
+    if (count == 0 || count > VMM_REGION_PAGE_COUNT ||
+        address < VMM_REGION_BASE ||
+        (address & (VMM_PAGE_SIZE - 1ULL)) != 0) {
+        return false;
+    }
+
+    const uint64_t offset = address - VMM_REGION_BASE;
+    if (offset >= VMM_REGION_SIZE) {
+        return false;
+    }
+
+    const uint64_t first = offset / VMM_PAGE_SIZE;
+    if (first > VMM_REGION_PAGE_COUNT - count) {
+        return false;
+    }
+
+    *first_page = first;
+    return true;
+}
+
+static uint64_t *table_from_physical(uint64_t physical);
+
+static bool lookup_mapping(uint64_t address, uint64_t *physical_address) {
+    const uint16_t i4 = (uint16_t)((address >> 39U) & 0x1FFU);
+    const uint16_t i3 = (uint16_t)((address >> 30U) & 0x1FFU);
+    const uint16_t i2 = (uint16_t)((address >> 21U) & 0x1FFU);
+    const uint16_t i1 = (uint16_t)((address >> 12U) & 0x1FFU);
+
+    uint64_t *pml4 = table_from_physical(root_table_physical);
+    if (pml4 == NULL || (pml4[i4] & PAGE_ENTRY_PRESENT) == 0) return false;
+
+    uint64_t *pdpt = table_from_physical(pml4[i4]);
+    if (pdpt == NULL || (pdpt[i3] & PAGE_ENTRY_PRESENT) == 0 ||
+        (pdpt[i3] & PAGE_ENTRY_LARGE) != 0) return false;
+
+    uint64_t *pd = table_from_physical(pdpt[i3]);
+    if (pd == NULL || (pd[i2] & PAGE_ENTRY_PRESENT) == 0 ||
+        (pd[i2] & PAGE_ENTRY_LARGE) != 0) return false;
+
+    uint64_t *pt = table_from_physical(pd[i2]);
+    if (pt == NULL || (pt[i1] & PAGE_ENTRY_PRESENT) == 0) return false;
+
+    if (physical_address != NULL) {
+        *physical_address = pt[i1] & PAGE_ENTRY_ADDRESS_MASK;
+    }
+    return true;
 }
 
 static bool find_region_run(uint64_t begin, uint64_t end,
@@ -191,6 +256,7 @@ bool vmm_init(uint64_t offset) {
 
     for (uint64_t i = 0; i < VMM_REGION_BITMAP_WORDS; ++i) {
         region_bitmap[i] = 0;
+        owned_bitmap[i] = 0;
     }
     region_search_hint = 0;
 
@@ -271,40 +337,27 @@ bool vmm_unmap(uint64_t virtual_address, uint64_t *physical_address) {
         return false;
     }
 
-    const uint16_t pml4_index = (uint16_t)((virtual_address >> 39U) & 0x1FFU);
-    const uint16_t pdpt_index = (uint16_t)((virtual_address >> 30U) & 0x1FFU);
-    const uint16_t pd_index = (uint16_t)((virtual_address >> 21U) & 0x1FFU);
-    const uint16_t pt_index = (uint16_t)((virtual_address >> 12U) & 0x1FFU);
+    uint64_t mapped_physical = 0;
+    if (!lookup_mapping(virtual_address, &mapped_physical)) {
+        return false;
+    }
+
+    const uint16_t i4 = (uint16_t)((virtual_address >> 39U) & 0x1FFU);
+    const uint16_t i3 = (uint16_t)((virtual_address >> 30U) & 0x1FFU);
+    const uint16_t i2 = (uint16_t)((virtual_address >> 21U) & 0x1FFU);
+    const uint16_t i1 = (uint16_t)((virtual_address >> 12U) & 0x1FFU);
 
     uint64_t *pml4 = table_from_physical(root_table_physical);
-    if (pml4 == NULL || (pml4[pml4_index] & PAGE_ENTRY_PRESENT) == 0) {
-        return false;
-    }
+    uint64_t *pdpt = table_from_physical(pml4[i4]);
+    uint64_t *pd = table_from_physical(pdpt[i3]);
+    uint64_t *pt = table_from_physical(pd[i2]);
 
-    uint64_t *pdpt = table_from_physical(pml4[pml4_index]);
-    if (pdpt == NULL || (pdpt[pdpt_index] & PAGE_ENTRY_PRESENT) == 0 ||
-        (pdpt[pdpt_index] & PAGE_ENTRY_LARGE) != 0) {
-        return false;
-    }
-
-    uint64_t *pd = table_from_physical(pdpt[pdpt_index]);
-    if (pd == NULL || (pd[pd_index] & PAGE_ENTRY_PRESENT) == 0 ||
-        (pd[pd_index] & PAGE_ENTRY_LARGE) != 0) {
-        return false;
-    }
-
-    uint64_t *pt = table_from_physical(pd[pd_index]);
-    if (pt == NULL || (pt[pt_index] & PAGE_ENTRY_PRESENT) == 0) {
-        return false;
-    }
-
-    const uint64_t entry = pt[pt_index];
-    if (physical_address != NULL) {
-        *physical_address = entry & PAGE_ENTRY_ADDRESS_MASK;
-    }
-
-    pt[pt_index] = 0;
+    pt[i1] = 0;
     __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+
+    if (physical_address != NULL) {
+        *physical_address = mapped_physical;
+    }
     return true;
 }
 
@@ -341,24 +394,15 @@ bool vmm_region_alloc(uint64_t page_count, uint64_t *virtual_address) {
 }
 
 bool vmm_region_free(uint64_t virtual_address, uint64_t page_count) {
-    if (!initialized || page_count == 0 ||
-        virtual_address < VMM_REGION_BASE ||
-        (virtual_address & (VMM_PAGE_SIZE - 1ULL)) != 0) {
+    uint64_t first_page = 0;
+    if (!initialized ||
+        !region_range_valid(virtual_address, page_count, &first_page)) {
         return false;
     }
 
-    const uint64_t offset = virtual_address - VMM_REGION_BASE;
-    if (page_count > VMM_REGION_PAGE_COUNT ||
-        offset >= VMM_REGION_SIZE ||
-        (offset / VMM_PAGE_SIZE) > VMM_REGION_PAGE_COUNT - page_count) {
-        return false;
-    }
-
-    const uint64_t first_page = offset / VMM_PAGE_SIZE;
-
-    /* Validate the complete range before changing any allocation bits. */
     for (uint64_t i = 0; i < page_count; ++i) {
-        if (!region_page_is_used(first_page + i)) {
+        if (!region_page_is_used(first_page + i) ||
+            owned_page_is_set(first_page + i)) {
             return false;
         }
     }
@@ -370,6 +414,86 @@ bool vmm_region_free(uint64_t virtual_address, uint64_t page_count) {
     if (first_page < region_search_hint) {
         region_search_hint = first_page;
     }
-
     return true;
+}
+
+bool vmm_alloc(uint64_t page_count, uint64_t flags,
+               uint64_t *virtual_address) {
+    if (!initialized || virtual_address == NULL || page_count == 0 ||
+        page_count > VMM_REGION_PAGE_COUNT ||
+        (flags & ~VMM_ALLOWED_FLAGS) != 0) {
+        return false;
+    }
+
+    uint64_t base = 0;
+    if (!vmm_region_alloc(page_count, &base)) {
+        return false;
+    }
+
+    uint64_t mapped_count = 0;
+    for (uint64_t i = 0; i < page_count; ++i) {
+        const uint64_t physical = pmm_alloc();
+        if (physical == 0) {
+            goto rollback;
+        }
+
+        const uint64_t virtual_page = base + i * VMM_PAGE_SIZE;
+        if (!vmm_map(virtual_page, physical, flags)) {
+            (void)pmm_free(physical);
+            goto rollback;
+        }
+        ++mapped_count;
+    }
+
+    const uint64_t first_page = (base - VMM_REGION_BASE) / VMM_PAGE_SIZE;
+    for (uint64_t i = 0; i < page_count; ++i) {
+        owned_page_set(first_page + i);
+    }
+
+    *virtual_address = base;
+    return true;
+
+rollback:
+    while (mapped_count > 0) {
+        --mapped_count;
+        uint64_t physical = 0;
+        const uint64_t virtual_page = base + mapped_count * VMM_PAGE_SIZE;
+        if (vmm_unmap(virtual_page, &physical)) {
+            (void)pmm_free(physical);
+        }
+    }
+    (void)vmm_region_free(base, page_count);
+    return false;
+}
+
+bool vmm_free(uint64_t virtual_address, uint64_t page_count) {
+    uint64_t first_page = 0;
+    if (!initialized ||
+        !region_range_valid(virtual_address, page_count, &first_page)) {
+        return false;
+    }
+
+    /* Preflight every page before mutating the allocation. */
+    for (uint64_t i = 0; i < page_count; ++i) {
+        const uint64_t page_index = first_page + i;
+        const uint64_t virtual_page = virtual_address + i * VMM_PAGE_SIZE;
+        if (!region_page_is_used(page_index) ||
+            !owned_page_is_set(page_index) ||
+            !lookup_mapping(virtual_page, NULL)) {
+            return false;
+        }
+    }
+
+    for (uint64_t i = 0; i < page_count; ++i) {
+        uint64_t physical = 0;
+        const uint64_t virtual_page = virtual_address + i * VMM_PAGE_SIZE;
+        if (!vmm_unmap(virtual_page, &physical) || !pmm_free(physical)) {
+            return false;
+        }
+    }
+
+    for (uint64_t i = 0; i < page_count; ++i) {
+        owned_page_clear(first_page + i);
+    }
+    return vmm_region_free(virtual_address, page_count);
 }
