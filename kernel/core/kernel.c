@@ -6,6 +6,7 @@
 #include "arch/x86_64/interrupts.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
+#include "mm/heap.h"
 
 /* AstraOS Kernel 0.1.0-dev: initial x86_64 boot bring-up prototype. */
 
@@ -282,6 +283,102 @@ void kmain(void) {
     }
     serial_write("[VMM] Integrated physical/virtual allocation and free passed\n");
     serial_write("[VMM] Owned-region protection and reuse passed\n");
+
+    const struct pmm_stats heap_pmm_before = pmm_get_stats();
+    if (!heap_init() || kmalloc(0) != NULL ||
+        kcalloc(0, sizeof(uint64_t)) != NULL ||
+        kcalloc(SIZE_MAX, 2) != NULL) {
+        serial_write("[ERROR] Kernel heap initialization/input tests failed\n");
+        halt_forever();
+    }
+
+    uint8_t *heap_a = (uint8_t *)kmalloc(13);
+    uint8_t *heap_b = (uint8_t *)kmalloc(100);
+    uint8_t *heap_c = (uint8_t *)kmalloc(5000);
+    if (heap_a == NULL || heap_b == NULL || heap_c == NULL ||
+        ((uintptr_t)heap_a & 15ULL) != 0 ||
+        ((uintptr_t)heap_b & 15ULL) != 0 ||
+        ((uintptr_t)heap_c & 15ULL) != 0) {
+        serial_write("[ERROR] Kernel heap allocation/alignment failed\n");
+        halt_forever();
+    }
+
+    heap_a[0] = 0xA1;
+    heap_b[0] = 0xB2;
+    heap_c[0] = 0xC3;
+    if (!kfree(heap_b) || kfree(heap_b)) {
+        serial_write("[ERROR] Kernel heap double-free protection failed\n");
+        halt_forever();
+    }
+
+    uint8_t *heap_d = (uint8_t *)kmalloc(64);
+    if (heap_d == NULL || ((uintptr_t)heap_d & 15ULL) != 0 ||
+        !kfree(heap_a) || !kfree(heap_d) || !kfree(heap_c)) {
+        serial_write("[ERROR] Kernel heap free/coalescing failed\n");
+        halt_forever();
+    }
+
+    struct heap_stats heap_stats_after_coalesce = heap_get_stats();
+    if (heap_stats_after_coalesce.extent_count != 0 ||
+        heap_stats_after_coalesce.allocated_blocks != 0) {
+        serial_write("[ERROR] Kernel heap did not release an empty extent\n");
+        halt_forever();
+    }
+
+    uint32_t *heap_zero = (uint32_t *)kcalloc(32, sizeof(uint32_t));
+    if (heap_zero == NULL) {
+        serial_write("[ERROR] Kernel heap calloc failed\n");
+        halt_forever();
+    }
+    for (uint64_t i = 0; i < 32; ++i) {
+        if (heap_zero[i] != 0) {
+            serial_write("[ERROR] Kernel heap calloc did not zero memory\n");
+            halt_forever();
+        }
+    }
+    if (!kfree(heap_zero)) {
+        serial_write("[ERROR] Kernel heap calloc free failed\n");
+        halt_forever();
+    }
+
+    uint8_t *heap_resize = (uint8_t *)kmalloc(32);
+    if (heap_resize == NULL) {
+        serial_write("[ERROR] Kernel heap realloc setup failed\n");
+        halt_forever();
+    }
+    for (uint64_t i = 0; i < 32; ++i) {
+        heap_resize[i] = (uint8_t)(i ^ 0x5A);
+    }
+
+    uint8_t *heap_resized = (uint8_t *)krealloc(heap_resize, 20000);
+    if (heap_resized == NULL) {
+        serial_write("[ERROR] Kernel heap realloc growth failed\n");
+        halt_forever();
+    }
+    for (uint64_t i = 0; i < 32; ++i) {
+        if (heap_resized[i] != (uint8_t)(i ^ 0x5A)) {
+            serial_write("[ERROR] Kernel heap realloc copy failed\n");
+            halt_forever();
+        }
+    }
+    if (krealloc(heap_resized, 0) != NULL) {
+        serial_write("[ERROR] Kernel heap realloc-to-zero failed\n");
+        halt_forever();
+    }
+
+    const struct heap_stats heap_final_stats = heap_get_stats();
+    const struct pmm_stats heap_pmm_after = pmm_get_stats();
+    if (heap_final_stats.extent_count != 0 ||
+        heap_final_stats.allocated_blocks != 0 ||
+        heap_pmm_after.free_pages != heap_pmm_before.free_pages) {
+        serial_write("[ERROR] Kernel heap cleanup/accounting invariant failed\n");
+        halt_forever();
+    }
+
+    serial_write("[HEAP] kmalloc alignment and coalescing passed\n");
+    serial_write("[HEAP] kcalloc zeroing and overflow checks passed\n");
+    serial_write("[HEAP] krealloc growth and data preservation passed\n");
+    serial_write("[HEAP] kfree release and PMM accounting passed\n");
 
     const uint64_t test_page = pmm_alloc();
     const uint64_t test_virtual_address = 0x0000400000000000ULL;
