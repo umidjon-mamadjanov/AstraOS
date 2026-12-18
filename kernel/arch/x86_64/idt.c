@@ -61,36 +61,13 @@ void idt_init(void) {
     __asm__ volatile ("lidt %0" : : "m"(pointer) : "memory");
 }
 
-static void write_hex(uint64_t value) {
-    static const char digits[] = "0123456789ABCDEF";
-    char buffer[19] = "0x0000000000000000";
-    for (size_t index = 0; index < 16U; ++index) {
-        const unsigned shift = (unsigned)((15U - index) * 4U);
-        buffer[index + 2U] = digits[(value >> shift) & 0xFU];
-    }
-    buffer[18] = '\0';
-    serial_write(buffer);
-}
-
 void interrupt_dispatch(struct interrupt_frame *frame) {
     if (frame->vector == 3U) {
-        serial_write("\n[EXCEPTION] Breakpoint (#BP) received. Vector=");
-        write_hex(frame->vector);
-        serial_write(" Error=");
-        write_hex(frame->error_code);
-        serial_write(" RIP=");
-        write_hex(frame->rip);
-        serial_write("\n");
+        serial_write("\n[EXCEPTION] Breakpoint (#BP), vector 3\n");
         return;
     }
 
-    serial_write("\n[EXCEPTION] Unhandled CPU exception; system halted. Vector=");
-    write_hex(frame->vector);
-    serial_write(" Error=");
-    write_hex(frame->error_code);
-    serial_write(" RIP=");
-    write_hex(frame->rip);
-    serial_write("\n");
+    serial_write("\n[EXCEPTION] Unhandled CPU exception; system halted\n");
     for (;;) {
         __asm__ volatile ("cli; hlt" ::: "memory");
     }
