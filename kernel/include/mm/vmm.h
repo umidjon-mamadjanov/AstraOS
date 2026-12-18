@@ -30,4 +30,9 @@ bool vmm_unmap(uint64_t virtual_address, uint64_t *physical_address);
 bool vmm_region_alloc(uint64_t page_count, uint64_t *virtual_address);
 bool vmm_region_free(uint64_t virtual_address, uint64_t page_count);
 
+/* Allocate and own both the virtual region and its physical pages. */
+bool vmm_alloc(uint64_t page_count, uint64_t flags,
+               uint64_t *virtual_address);
+bool vmm_free(uint64_t virtual_address, uint64_t page_count);
+
 #endif
