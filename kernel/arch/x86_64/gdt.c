@@ -6,10 +6,15 @@ struct gdt_pointer {
     uint64_t base;
 } __attribute__((packed));
 
-static const uint64_t gdt[] = {
+/*
+ * Keep the GDT in writable .data memory. The access byte's accessed bit is
+ * pre-set in each usable descriptor so the CPU does not need to modify it
+ * while loading CS or a data segment register.
+ */
+static uint64_t gdt[] = {
     0x0000000000000000ULL,
-    0x00AF9A000000FFFFULL, /* Kernel code: present, ring 0, executable, 64-bit. */
-    0x00CF92000000FFFFULL  /* Kernel data: present, ring 0, writable. */
+    0x00AF9B000000FFFFULL, /* Kernel code: present, ring 0, accessed, 64-bit. */
+    0x00CF93000000FFFFULL  /* Kernel data: present, ring 0, accessed, writable. */
 };
 
 extern void gdt_load(const struct gdt_pointer *pointer);
