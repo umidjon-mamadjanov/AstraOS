@@ -39,4 +39,14 @@ if ! grep -q "\\[IDT\\] 256 interrupt gates installed; legacy PIC masked" "$LOG_
     exit 1
 fi
 
+if ! grep -q "\\[EXCEPTION\\] Breakpoint (#BP) received. Vector=0x0000000000000003" "$LOG_PATH"; then
+    echo "INT3 breakpoint exception was not dispatched correctly." >&2
+    exit 1
+fi
+
+if ! grep -q "\\[TEST\\] INT3 handler returned to kernel" "$LOG_PATH"; then
+    echo "Kernel did not resume after the INT3 handler." >&2
+    exit 1
+fi
+
 echo "AstraOS QEMU smoke test passed."
