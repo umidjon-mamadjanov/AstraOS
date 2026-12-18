@@ -247,6 +247,12 @@ void kmain(void) {
 
     volatile uint64_t *owned_memory =
         (volatile uint64_t *)(uintptr_t)owned_region;
+    if (owned_memory[0] != 0 ||
+        owned_memory[PMM_PAGE_SIZE / sizeof(uint64_t)] != 0 ||
+        owned_memory[2ULL * PMM_PAGE_SIZE / sizeof(uint64_t)] != 0) {
+        serial_write("[ERROR] VMM allocated pages were not zeroed\\n");
+        halt_forever();
+    }
     owned_memory[0] = 0x41535452414F534FULL;
     owned_memory[PMM_PAGE_SIZE / sizeof(uint64_t)] = 0x504D4D564D4D3031ULL;
     owned_memory[2ULL * PMM_PAGE_SIZE / sizeof(uint64_t)] = 0x5445535450415353ULL;
