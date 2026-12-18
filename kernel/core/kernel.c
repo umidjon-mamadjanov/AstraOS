@@ -132,6 +132,15 @@ void kmain(void) {
     }
 
     serial_write("[OK] AstraOS kernel reached main entry\n");
-    serial_write("[INFO] CPU halt loop entered; more kernel subsystems are pending\n");
+    serial_write("[TEST] Triggering a deliberate unmapped-page read\n");
+    __asm__ volatile (
+        "movabs $0x400000000000, %%rax\n"
+        "movq (%%rax), %%rax\n"
+        :
+        :
+        : "rax", "memory"
+    );
+
+    serial_write("[ERROR] Expected page fault did not occur\n");
     halt_forever();
 }
